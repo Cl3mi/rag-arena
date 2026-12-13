@@ -30,6 +30,9 @@ services:
     environment:
       DATABASE_HOST: postgres
       OLLAMA_URL: http://ollama:11434
+      # /api/compare receives two full eval reports in one POST. adapter-node's
+      # 512 KB default rejects that at ~30 questions; 50 MB leaves headroom.
+      BODY_SIZE_LIMIT: ${BODY_SIZE_LIMIT:-52428800}
     depends_on:
       postgres:
         condition: service_healthy

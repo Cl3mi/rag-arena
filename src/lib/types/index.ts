@@ -315,7 +315,14 @@ export interface RagModel {
   createdAt: Date;
 }
 
-export type FailureType = 'generation_failure' | 'retrieval_failure' | 'robust_generation' | 'normal' | 'hallucination_failure';
+export type FailureType =
+  | 'generation_failure'
+  | 'retrieval_failure'
+  | 'robust_generation'
+  | 'normal'
+  | 'hallucination_failure'
+  /** The system's index never contained the ground-truth page. */
+  | 'not_ingested';
 
 export interface PipelineQualityMetrics {
   pipelineName: string;

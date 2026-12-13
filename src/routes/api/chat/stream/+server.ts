@@ -8,9 +8,10 @@
 
 import type { RequestHandler } from './$types';
 import { hybridSearch } from '$lib/server/pipeline/traditional/retriever';
+import { formatEvidenceContext, searchChunkEvidence } from '$lib/server/pipeline/traditional/evidence';
 import { generateStream, DEFAULT_MODEL, LLMError } from '$lib/server/llm/client';
 import { createSession, saveMessage } from '$lib/server/chat/conversations';
-import { buildContextText, buildSystemPrompt } from '$lib/server/chat/prompt';
+import { buildContextText, buildEvidenceSystemPrompt, buildSystemPrompt } from '$lib/server/chat/prompt';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -22,7 +23,7 @@ export const OPTIONS: RequestHandler = async () =>
   new Response(null, { status: 204, headers: CORS_HEADERS });
 
 export const POST: RequestHandler = async ({ request }) => {
-  let body: { message?: unknown; topK?: unknown };
+  let body: { message?: unknown; topK?: unknown; evidenceFirst?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -34,6 +35,7 @@ export const POST: RequestHandler = async ({ request }) => {
     return new Response(JSON.stringify({ error: 'message is required' }), { status: 400 });
   }
   const topK = typeof body.topK === 'number' ? body.topK : 5;
+  const evidenceFirst = body.evidenceFirst !== false;
   const incomingSessionId = typeof (body as { sessionId?: unknown }).sessionId === 'string'
     ? (body as { sessionId: string }).sessionId
     : null;
@@ -49,7 +51,9 @@ export const POST: RequestHandler = async ({ request }) => {
     async start(controller) {
       try {
         // Retrieve context with chunk pipeline
-        const results = await hybridSearch(message, { topK, minScore: 0.1 });
+        const results = evidenceFirst
+          ? await searchChunkEvidence(message, topK)
+          : await hybridSearch(message, { topK, minScore: 0.1 });
 
         const rawSources = results.map((r) => ({
           title: r.sourceTitle ?? null,
@@ -58,13 +62,17 @@ export const POST: RequestHandler = async ({ request }) => {
         }));
         const seenSourceKeys = new Set<string>();
         const sources: typeof rawSources = [];
-        for (const s of rawSources) {
-          const key = s.url || s.title || s.content;
-          if (!key || seenSourceKeys.has(key)) continue;
-          seenSourceKeys.add(key);
-          sources.push(s);
+        if (evidenceFirst) {
+          sources.push(...rawSources);
+        } else {
+          for (const s of rawSources) {
+            const key = s.url || s.title || s.content;
+            if (!key || seenSourceKeys.has(key)) continue;
+            seenSourceKeys.add(key);
+            sources.push(s);
+          }
         }
-        const context = results.map((r) => r.content);
+        const context = evidenceFirst ? formatEvidenceContext(results) : results.map((r) => r.content);
 
         send(controller, { type: 'sources', sources });
 
@@ -94,7 +102,9 @@ export const POST: RequestHandler = async ({ request }) => {
           return;
         }
 
-        const systemPrompt = buildSystemPrompt(buildContextText(context));
+        const systemPrompt = evidenceFirst
+          ? buildEvidenceSystemPrompt(buildContextText(context))
+          : buildSystemPrompt(buildContextText(context));
 
         // Collect tokens while streaming so we can persist the full answer
         let fullAnswer = '';
@@ -103,8 +113,8 @@ export const POST: RequestHandler = async ({ request }) => {
             model: DEFAULT_MODEL,
             prompt: message,
             systemPrompt,
-            temperature: 0.7,
-            topP: 0.9,
+            temperature: evidenceFirst ? 0 : 0.7,
+            topP: evidenceFirst ? 1 : 0.9,
             maxTokens: 1024,
           })) {
             fullAnswer += token;

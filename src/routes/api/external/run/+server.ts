@@ -36,36 +36,36 @@ export const POST: RequestHandler = async ({ request }) => {
   ) {
     return json(
       { error: 'Required: { queryId, answer, context, retrievedUrls[] } (+ optional latency)' },
-      { status: 400 },
+      { status: 400 }
     );
   }
 
-  let expectedUrls: string[];
-  try {
-    expectedUrls = getQuestionSet().expectedUrls(body.queryId);
-  } catch (e) {
-    return json({ error: (e as Error).message }, { status: 400 });
+  // Ground truth is resolved server-side from the bundled set — never taken
+  // from the request — so neither party can influence what "correct" means.
+  const questionSet = getQuestionSet();
+  const question = questionSet.get(body.queryId);
+  if (!question) {
+    return json({ error: `unknown queryId: ${body.queryId}` }, { status: 400 });
   }
 
-  const query = getQuestionSet().list().find((q) => q.id === body.queryId)?.query ?? '';
-  const retrieval = scoreRow(body.retrievedUrls, expectedUrls);
+  const retrieval = scoreRow(body.retrievedUrls, question.expectedUrls);
   const retrievalMs = body.latency?.retrievalMs ?? 0;
   const generationMs = body.latency?.generationMs ?? 0;
   const totalMs = body.latency?.totalMs ?? retrievalMs + generationMs;
 
   const row: CollectorRow = {
     queryId: body.queryId,
-    query,
+    query: question.query,
     answer: body.answer,
     context: body.context,
-    expectedUrls,
+    expectedUrls: question.expectedUrls,
     retrievedUrls: body.retrievedUrls,
     retrieval,
     latency: { retrievalMs, generationMs, totalMs },
   };
 
   const sessionId = body.sessionId ?? 'default';
-  const systemLabel = body.systemLabel ?? 'unknown';
+  const systemLabel = body.systemLabel ?? env.SYSTEM_LABEL ?? 'unknown';
   getCollectorStore(DB_PATH).insert(sessionId, systemLabel, row);
 
   return json({ queryId: row.queryId, retrieval, latency: row.latency });

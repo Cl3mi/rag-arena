@@ -14,14 +14,23 @@ const EMBEDDING_DIMENSION = (() => {
   return isNaN(fromEnv) ? EMBEDDING_DIMENSION_STATIC : fromEnv;
 })();
 
-// Create postgres client
-const connectionString = getDatabaseUrl();
-
-const client = postgres(connectionString, {
+// Postgres.js expects a socket directory in `host`, not in the URL hostname.
+const connectionOptions = {
   max: databaseConfig.maxConnections,
   idle_timeout: 20,
   connect_timeout: 10,
-});
+};
+const client = databaseConfig.host.startsWith('/')
+  ? postgres({
+      ...connectionOptions,
+      host: databaseConfig.host,
+      port: databaseConfig.port,
+      database: databaseConfig.database,
+      username: databaseConfig.user,
+      password: databaseConfig.password,
+      ssl: databaseConfig.ssl ? 'require' : false,
+    })
+  : postgres(getDatabaseUrl(), connectionOptions);
 
 // Create drizzle instance with schema
 export const db = drizzle(client, { schema });
@@ -143,6 +152,10 @@ export async function initializeDatabase(): Promise<void> {
     await client`
       CREATE INDEX IF NOT EXISTS documents_content_hash_idx ON documents(content_hash)
     `;
+    await client`
+      CREATE INDEX IF NOT EXISTS documents_title_url_search_idx ON documents
+      USING gin (to_tsvector('simple', coalesce(title, '') || ' ' || url))
+    `;
 
     // Create traditional_chunks table with vector column
     await client.unsafe(`
@@ -168,6 +181,10 @@ export async function initializeDatabase(): Promise<void> {
     `;
     await client`
       CREATE INDEX IF NOT EXISTS traditional_chunks_chunk_index_idx ON traditional_chunks(document_id, chunk_index)
+    `;
+    await client`
+      CREATE INDEX IF NOT EXISTS traditional_chunks_content_search_idx ON traditional_chunks
+      USING gin (to_tsvector('simple', content))
     `;
 
     // Create HNSW index for traditional chunks vector search
@@ -510,6 +527,30 @@ export async function initializeDatabase(): Promise<void> {
     await client`ALTER TABLE widget_config ADD COLUMN IF NOT EXISTS badge_url TEXT NOT NULL DEFAULT ''`;
     await client`ALTER TABLE widget_config ADD COLUMN IF NOT EXISTS empty_text TEXT NOT NULL DEFAULT 'Ask anything about the knowledge base'`;
     await client`ALTER TABLE widget_config ADD COLUMN IF NOT EXISTS suggested_questions JSONB NOT NULL DEFAULT '[]'::jsonb`;
+
+    // Partner comparison: one jsonb payload per /compare run.
+    await client`
+      CREATE TABLE IF NOT EXISTS comparison_runs (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        label_a TEXT NOT NULL,
+        label_b TEXT NOT NULL,
+        payload JSONB NOT NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
+      )
+    `;
+
+    // Content-addressed judge verdicts. /compare runs six pairwise views over
+    // the same reports and the judge is non-deterministic, so without this the
+    // same system scores differently in different views.
+    await client`
+      CREATE TABLE IF NOT EXISTS judge_cache (
+        key VARCHAR(64) PRIMARY KEY,
+        judge_model TEXT NOT NULL,
+        query_id TEXT NOT NULL,
+        scores JSONB NOT NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
+      )
+    `;
 
     console.log('Database initialized successfully with pgvector and HNSW indexes');
   } catch (error) {

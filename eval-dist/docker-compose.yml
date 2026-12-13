@@ -3,23 +3,24 @@ services:
   # Judge-free, Postgres-free, Ollama-free. All routes other than
   # /api/external/* return 404 (EVAL_SERVER_MODE=1).
   eval-server:
-    image: ghcr.io/cl3mi/web-rag-eval:latest
+    # Pin an explicit version, never :latest — both parties MUST run the same
+    # image or they are not being scored by the same code. Agree the tag with
+    # the operator and set EVAL_IMAGE_TAG in .env.
+    image: ghcr.io/cl3mi/web-rag-eval:${EVAL_IMAGE_TAG:?Set EVAL_IMAGE_TAG in .env}
     container_name: web-rag-eval-server
-    pull_policy: always
+    pull_policy: missing
     restart: unless-stopped
     ports:
       - "127.0.0.1:3000:3000"
     environment:
       EVAL_SERVER_MODE: "1"
       EVAL_API_KEY: ${EVAL_API_KEY:?Set EVAL_API_KEY in .env}
-      SYSTEM_LABEL: ${SYSTEM_LABEL:-partner-org}
+      SYSTEM_LABEL: ${SYSTEM_LABEL:?Set SYSTEM_LABEL in .env}
       COLLECTOR_DB_PATH: /app/data/collector.db
       QUESTIONS_PATH: /app/seed/questions.json
     volumes:
       # Persist collected runs across restarts (SQLite scratch — never sent).
       - eval_data:/app/data
-      # Override the bundled question set without rebuilding the image (optional).
-      - ./seed/questions.json:/app/seed/questions.json:ro
 
 volumes:
   eval_data:

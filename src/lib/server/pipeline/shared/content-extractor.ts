@@ -174,6 +174,14 @@ export function extractContent(
     document.querySelectorAll(selector).forEach((el) => el.remove());
   });
 
+  // Readability can select only the introductory card on location and contact
+  // pages, dropping useful details in adjacent cards. Keep the cleaned main
+  // element before Readability mutates the DOM so short extracts can fall back
+  // to the page's actual main content.
+  const main = document.querySelector('main');
+  const mainHtml = main?.innerHTML || '';
+  const mainTextLength = main?.textContent?.replace(/\s+/g, ' ').trim().length || 0;
+
   // Use Readability to extract main content
   const reader = new Readability(document, {
     charThreshold: 100,
@@ -185,7 +193,11 @@ export function extractContent(
   const title = article?.title || document.title || null;
 
   // Get content HTML
+  const articleTextLength = article?.textContent?.replace(/\s+/g, ' ').trim().length || 0;
   let contentHtml = article?.content || document.body?.innerHTML || '';
+  if (mainTextLength > 500 && articleTextLength < mainTextLength * 0.9) {
+    contentHtml = mainHtml;
+  }
 
   // Prevent word concatenation caused by adjacent inline elements with no whitespace between them.
   // The DOM's .textContent concatenates sibling element text nodes directly, so
@@ -241,7 +253,7 @@ export function extractContent(
     wordCount,
     hasCodeBlocks,
     language,
-    contentHtml: article?.content || null,
+    contentHtml: contentHtml || null,
   };
 }
 

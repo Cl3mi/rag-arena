@@ -9,8 +9,12 @@ let dir: string;
 let store: CollectorStore;
 
 const row = (queryId: string): CollectorRow => ({
-  queryId, query: 'q', answer: 'a', context: 'c',
-  expectedUrls: ['https://a.com'], retrievedUrls: ['https://a.com'],
+  queryId,
+  query: 'q',
+  answer: 'a',
+  context: 'c',
+  expectedUrls: ['https://a.com'],
+  retrievedUrls: ['https://a.com'],
   retrieval: { recallAt5: 1, recallAt10: 1, mrr: 1, ndcg: 1, hitAt1: 1, hitAt5: 1, hitAt10: 1 },
   latency: { retrievalMs: 10, generationMs: 20, totalMs: 30 },
 });
@@ -19,7 +23,10 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'collector-'));
   store = new CollectorStore(join(dir, 'test.db'));
 });
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+afterEach(() => {
+  store.close();
+  rmSync(dir, { recursive: true, force: true });
+});
 
 describe('CollectorStore', () => {
   it('inserts rows and reads them back by session', () => {
@@ -34,5 +41,19 @@ describe('CollectorStore', () => {
   it('records systemLabel per session', () => {
     store.insert('s1', 'partner-org', row('q1'));
     expect(store.systemLabel('s1')).toBe('partner-org');
+  });
+
+  it('replaces an earlier submission for the same (session, query)', () => {
+    store.insert('s1', 'me', { ...row('q1'), answer: 'first' });
+    store.insert('s1', 'me', { ...row('q1'), answer: 'second' });
+    const rows = store.rowsForSession('s1');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].answer).toBe('second');
+  });
+
+  it('lists distinct sessions', () => {
+    store.insert('s1', 'me', row('q1'));
+    store.insert('s2', 'me', row('q1'));
+    expect(store.sessions()).toEqual(['s1', 's2']);
   });
 });

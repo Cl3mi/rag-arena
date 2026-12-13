@@ -1,0 +1,22 @@
+# Build-context excludes for eval-dist/Dockerfile.
+# Must be named Dockerfile.dockerignore — BuildKit resolves <dockerfile>.dockerignore
+# relative to the Dockerfile, and falls back to the context root's .dockerignore.
+.git
+.github
+.svelte-kit
+build
+node_modules
+training_output
+docs
+*.log
+.env
+.env.*
+
+# Ship the eval-dist directory's own docs/compose/scripts nowhere near the image,
+# but the shared question set must reach the build stage so the runtime stage can
+# bake it in.
+eval-dist
+!eval-dist/seed/questions.json
+
+*.md
+!CLAUDE.md

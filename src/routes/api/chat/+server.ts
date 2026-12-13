@@ -8,13 +8,27 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { hybridSearch } from '$lib/server/pipeline/traditional/retriever';
+import { formatEvidenceContext, searchChunkEvidence } from '$lib/server/pipeline/traditional/evidence';
 import { searchFacts } from '$lib/server/pipeline/facts/retriever';
 import { searchLLMChunks } from '$lib/server/pipeline/llm/retriever';
 import { generate, listModels, DEFAULT_MODEL, ACTIVE_PROVIDER, LLMError } from '$lib/server/llm/client';
 import { createSession, saveMessage } from '$lib/server/chat/conversations';
-import { buildContextText, buildSystemPrompt } from '$lib/server/chat/prompt';
+import { buildContextText, buildEvidenceSystemPrompt, buildSystemPrompt } from '$lib/server/chat/prompt';
+import type { SearchResult } from '$lib/types';
 
 type Source = { title: string | null; url: string | null; content: string };
+
+type DebugContext = { rank: number; url: string | null; title: string | null; score: number; content: string };
+
+function toDebugContexts(results: SearchResult[]): DebugContext[] {
+  return results.map((r, i) => ({
+    rank: i + 1,
+    url: r.sourceUrl || null,
+    title: r.sourceTitle || null,
+    score: r.score,
+    content: r.content,
+  }));
+}
 
 function dedupeSources(sources: Source[]): Source[] {
   const seen = new Set<string>();
@@ -37,6 +51,8 @@ export const POST: RequestHandler = async ({ request }) => {
       model = DEFAULT_MODEL,
       topK = 5,
       sessionId = null,
+      debug = false,
+      evidenceFirst = true,
     } = body;
 
     if (!message || typeof message !== 'string') {
@@ -52,17 +68,23 @@ export const POST: RequestHandler = async ({ request }) => {
     // Retrieve relevant context from the selected pipeline
     let context: string[] = [];
     let sources: Array<{ title: string | null; url: string | null; content: string }> = [];
+    let debugContexts: DebugContext[] = [];
 
     if (pipeline === 'chunk') {
-      const results = await hybridSearch(message, { topK, minScore: 0.3 });
-      context = results.map((r) => r.content);
-      sources = dedupeSources(results.map((r) => ({
+      const results = evidenceFirst === false
+        ? await hybridSearch(message, { topK, minScore: 0.3 })
+        : await searchChunkEvidence(message, topK);
+      context = evidenceFirst === false ? results.map((r) => r.content) : formatEvidenceContext(results);
+      debugContexts = toDebugContexts(results.map((r, index) => ({ ...r, content: context[index] })));
+      const chunkSources = results.map((r) => ({
         title: r.sourceTitle || null,
         url: r.sourceUrl || null,
         content: r.content.slice(0, 200) + (r.content.length > 200 ? '...' : ''),
-      })));
+      }));
+      sources = evidenceFirst === false ? dedupeSources(chunkSources) : chunkSources;
     } else if (pipeline === 'llm') {
       const results = await searchLLMChunks(message, { topK, minScore: 0.3 });
+      debugContexts = toDebugContexts(results);
       context = results.map((r) => r.content);
       sources = dedupeSources(results.map((r) => ({
         title: r.sourceTitle || null,
@@ -71,6 +93,7 @@ export const POST: RequestHandler = async ({ request }) => {
       })));
     } else {
       const results = await searchFacts(message, { topK, minScore: 0.3 });
+      debugContexts = toDebugContexts(results);
       context = results.map((r) => r.content);
       sources = dedupeSources(results.map((r) => ({
         title: r.sourceTitle || null,
@@ -80,6 +103,9 @@ export const POST: RequestHandler = async ({ request }) => {
     }
 
     const retrievalTime = performance.now() - startTime;
+
+    // Opt-in: exact, full contexts the LLM received, for external evaluation.
+    const debugPayload = debug === true ? { debug: { contexts: debugContexts } } : {};
 
     // If no context found, respond accordingly
     if (context.length === 0) {
@@ -112,6 +138,7 @@ export const POST: RequestHandler = async ({ request }) => {
           generationTimeMs: 0,
           sessionId: activeSessionId,
           conversationId,
+          ...debugPayload,
         });
       } catch {
         return json({
@@ -122,11 +149,14 @@ export const POST: RequestHandler = async ({ request }) => {
           latencyMs,
           retrievalTimeMs: Math.round(retrievalTime),
           generationTimeMs: 0,
+          ...debugPayload,
         });
       }
     }
 
-    const systemPrompt = buildSystemPrompt(buildContextText(context));
+    const systemPrompt = pipeline === 'chunk' && evidenceFirst !== false
+      ? buildEvidenceSystemPrompt(buildContextText(context))
+      : buildSystemPrompt(buildContextText(context));
 
     const generationStart = performance.now();
 
@@ -136,8 +166,8 @@ export const POST: RequestHandler = async ({ request }) => {
         model,
         prompt: message,
         systemPrompt,
-        temperature: 0.7,
-        topP: 0.9,
+        temperature: pipeline === 'chunk' && evidenceFirst !== false ? 0 : 0.7,
+        topP: pipeline === 'chunk' && evidenceFirst !== false ? 1 : 0.9,
         maxTokens: 1024,
       });
     } catch (error) {
@@ -183,6 +213,7 @@ export const POST: RequestHandler = async ({ request }) => {
       generationTimeMs: Math.round(generationTime),
       sessionId: activeSessionId,
       conversationId,
+      ...debugPayload,
     });
   } catch (error) {
     console.error('Chat error:', error);

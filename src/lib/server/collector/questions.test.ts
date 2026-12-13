@@ -10,7 +10,7 @@ const FIXTURE = {
 };
 
 describe('QuestionSet', () => {
-  it('exposes the version and public query list (no leaking internals)', () => {
+  it('exposes the version and public query list', () => {
     const qs = QuestionSet.fromObject(FIXTURE);
     expect(qs.version).toBe('v1');
     expect(qs.list()).toEqual([
@@ -23,5 +23,21 @@ describe('QuestionSet', () => {
     const qs = QuestionSet.fromObject(FIXTURE);
     expect(qs.expectedUrls('q1')).toEqual(['https://a.com']);
     expect(() => qs.expectedUrls('nope')).toThrow(/unknown queryId/i);
+  });
+
+  it('resolves the query text by id', () => {
+    const qs = QuestionSet.fromObject(FIXTURE);
+    expect(qs.get('q1')?.query).toBe('a');
+    expect(qs.get('nope')).toBeNull();
+  });
+
+  it('rejects a malformed question set', () => {
+    expect(() => QuestionSet.fromObject({ queries: [] } as never)).toThrow(/invalid question set/i);
+  });
+
+  it('does not leak internal state through list()', () => {
+    const qs = QuestionSet.fromObject(FIXTURE);
+    qs.list()[0].expectedUrls.push('https://injected.com');
+    expect(qs.expectedUrls('q1')).toEqual(['https://a.com']);
   });
 });

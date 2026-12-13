@@ -25,6 +25,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { EMBEDDING_DIMENSION } from '../../config/database';
+import type { FailureType } from '../../types';
 
 // Custom vector type for pgvector
 const vector = (name: string, dimensions: number) =>
@@ -85,6 +86,38 @@ export const traditionalChunks = pgTable(
 );
 
 // Facts chunks table - atomic facts with dense embeddings
+/**
+ * LLM pipeline chunks — chunk text plus an LLM-generated summary.
+ *
+ * Declared here only so Drizzle knows the table exists. It is still CREATEd by
+ * raw SQL in `initializeDatabase()` (client.ts), which remains the source of
+ * truth for its DDL. Before this declaration existed, `drizzle-kit push` could
+ * not see the table and offered to DROP it — silently destroying the LLM
+ * pipeline's data. Keep this in sync with the raw SQL in client.ts.
+ */
+export const llmChunks = pgTable(
+  'llm_chunks',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    documentId: uuid('document_id')
+      .notNull()
+      .references(() => documents.id, { onDelete: 'cascade' }),
+    chunkIndex: integer('chunk_index').notNull(),
+    originalContent: text('original_content').notNull(),
+    summary: text('summary').notNull(),
+    denseEmbedding: vector('dense_embedding', EMBEDDING_DIMENSION),
+    sparseVector: jsonb('sparse_vector').$type<Record<string, number>>().default({}),
+    metadata: jsonb('metadata').$type<Record<string, unknown>>().default({}),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('llm_chunks_document_idx').on(table.documentId),
+    index('llm_chunks_chunk_index_idx').on(table.documentId, table.chunkIndex),
+  ]
+);
+
+export type LLMChunk = typeof llmChunks.$inferSelect;
+
 export const factsChunks = pgTable(
   'facts_chunks',
   {
@@ -245,9 +278,9 @@ export const ragJudgeResults = pgTable(
     hallucination: boolean('hallucination').notNull(),
     judgeMean: real('judge_mean').notNull(),
     judgeStd: real('judge_std').notNull(),
-    failureType: varchar('failure_type', { length: 30 }).$type<
-      'generation_failure' | 'retrieval_failure' | 'robust_generation' | 'normal' | 'hallucination_failure' | null
-    >(),
+    // Derives from the FailureType union rather than restating it, so widening
+    // that union cannot leave this annotation silently contradicting reality.
+    failureType: varchar('failure_type', { length: 30 }).$type<FailureType | null>(),
     answerableFromContext: boolean('answerable_from_context'),
     judgeModel: text('judge_model').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -399,3 +432,34 @@ export const widgetConfig = pgTable('widget_config', {
 });
 
 export type WidgetConfig = typeof widgetConfig.$inferSelect;
+
+// Partner comparisons: one row per judged pair of collector reports.
+// Declared here (rather than only created at runtime by compare/store.ts) so
+// `db:push` does not treat it as an unknown table and drop the stored results.
+export const comparisonRuns = pgTable('comparison_runs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  labelA: text('label_a').notNull(),
+  labelB: text('label_b').notNull(),
+  payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export type ComparisonRun = typeof comparisonRuns.$inferSelect;
+
+/**
+ * Content-addressed judge verdicts.
+ *
+ * Six pairwise /compare passes re-judge the same rows; the judge is
+ * non-deterministic, so without this the same system scores differently in
+ * different views. Keyed on the judge model plus the exact judged content, so
+ * a changed answer or context correctly misses.
+ */
+export const judgeCache = pgTable('judge_cache', {
+  key: varchar('key', { length: 64 }).primaryKey(),
+  judgeModel: text('judge_model').notNull(),
+  queryId: text('query_id').notNull(),
+  scores: jsonb('scores').$type<Record<string, unknown>>().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export type JudgeCacheEntry = typeof judgeCache.$inferSelect;

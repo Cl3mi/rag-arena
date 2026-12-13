@@ -1,3 +1,9 @@
+/**
+ * Pure scoring for the eval collector.
+ *
+ * Retrieval metrics come from the shared `metrics.ts` implementations, so both
+ * the operator's system and a partner's system are scored by identical math.
+ */
 import {
   calculateRecallAtK,
   calculateMRR,
@@ -37,7 +43,7 @@ export function normalizeUrl(u: string): string {
   return u.trim().replace(/\/+$/, '').toLowerCase();
 }
 
-/** Compute retrieval metrics for one query. URLs normalised before matching. */
+/** Compute retrieval metrics for one query. URLs are normalised before matching. */
 export function scoreRow(retrievedUrls: string[], expectedUrls: string[], k = 10): RetrievalMetrics {
   const retrieved = retrievedUrls.map(normalizeUrl);
   const expected = expectedUrls.map(normalizeUrl);
@@ -52,7 +58,7 @@ export function scoreRow(retrievedUrls: string[], expectedUrls: string[], k = 10
   };
 }
 
-type LatencyStats = ReturnType<typeof calculateLatencyStats>;
+export type LatencyStats = ReturnType<typeof calculateLatencyStats>;
 
 export interface ReportSummary {
   total: number;
@@ -66,7 +72,13 @@ function mean(nums: number[]): number {
 
 export function summarizeRows(rows: CollectorRow[]): ReportSummary {
   const keys: (keyof RetrievalMetrics)[] = [
-    'recallAt5', 'recallAt10', 'mrr', 'ndcg', 'hitAt1', 'hitAt5', 'hitAt10',
+    'recallAt5',
+    'recallAt10',
+    'mrr',
+    'ndcg',
+    'hitAt1',
+    'hitAt5',
+    'hitAt10',
   ];
   const retrieval = {} as RetrievalMetrics;
   for (const key of keys) retrieval[key] = mean(rows.map((r) => r.retrieval[key]));

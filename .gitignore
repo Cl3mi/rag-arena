@@ -21,3 +21,8 @@ Thumbs.db
 # Vite
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
+
+# Local evaluation data and tool state (never publish)
+eval-data/
+.codex/
+.codex-local-services

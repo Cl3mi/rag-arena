@@ -7,6 +7,7 @@
  * Manually triggered, processes in batches, rate-limit friendly.
  */
 
+import { createHash } from 'node:crypto';
 import { sql } from '$lib/server/db/client';
 import type { JudgeScores, FailureType } from '$lib/types';
 
@@ -44,9 +45,27 @@ function isRefusalAnswer(answer: string): boolean {
 
 import { generate, DEFAULT_JUDGE_MODEL } from '$lib/server/llm/client';
 
-// Must match MAX_CONTEXT_LENGTH in evaluate/+server.ts so the judge sees the
-// same context window the LLM used during generation.
-const JUDGE_CONTEXT_LENGTH = 8000;
+// A compared partner system may pack up to 22000 chars into its prompt. Judging
+// at 8000 would clip its context to roughly a third and score it on text its
+// model never saw. Must stay >= the largest context any compared system emits.
+//
+// Deliberately decoupled from MAX_CONTEXT_LENGTH in evaluate/+server.ts (8000),
+// which those two constants used to be kept equal to. Must stay >= that value:
+// /quality rows are truncated to 8000 before being stored, so raising this is
+// pure unused headroom there, but lowering it below 8000 would start clipping
+// context the answer was actually generated from.
+const JUDGE_CONTEXT_LENGTH = 24000;
+
+// Note: this budget only has real effect on the /compare path, where
+// judge-report.ts passes uploaded report context through untruncated. On the
+// /quality path the stored context is already capped at 8000.
+//
+// Ollama's default context window is far below what a 24000-char prompt needs;
+// without this the prompt is silently truncated before the model sees it.
+// numCtx is Ollama-only. A non-Ollama judge provider is out of scope for the
+// comparison; a model with a smaller window would zero out long-context rows
+// asymmetrically.
+const JUDGE_NUM_CTX = 32768;
 
 // Classification thresholds — named constants so the decision criteria are explicit
 // and can be updated in one place.
@@ -55,6 +74,10 @@ const JUDGE_MEAN_THRESHOLD = 3.0; // judgeMean >= this → generation is conside
 // Intentionally lower than the training "chosen" threshold (3.5):
 // an answer can be "working" (normal) without being good enough
 // for training positive examples.
+
+// Number of judge LLM calls majority-voted per row. Named so it can feed
+// JUDGE_PROCEDURE below without duplicating the literal.
+const DEFAULT_JUDGE_RUNS = 3;
 
 
 const JUDGE_PROMPT = `You are a strict evaluator for a Retrieval-Augmented Generation (RAG) system.
@@ -181,6 +204,17 @@ Return EXACTLY:
 }
 `;
 
+/**
+ * Fingerprint of the judging procedure. Any change to the rubric, the number
+ * of majority-vote runs, or the context budget changes this, which invalidates
+ * cached verdicts produced under the old procedure. Without it, editing the
+ * prompt would silently keep serving stale scores.
+ */
+export const JUDGE_PROCEDURE = createHash('sha256')
+  .update(`${JUDGE_PROMPT}${DEFAULT_JUDGE_RUNS}${JUDGE_CONTEXT_LENGTH}`)
+  .digest('hex')
+  .slice(0, 16);
+
 interface UnjudgedRow {
   id: string;
   question: string;
@@ -248,6 +282,12 @@ function parseJudgeResponse(response: string): JudgeScores | null {
  *
  * Priority order (higher priority checked first):
  *
+ * 0. notIngested = true
+ *    → "not_ingested": the system's index never contained the ground-truth page,
+ *    so retrieval never had a chance. Checked before every other signal —
+ *    including the null-recall guard — because this is the most certain signal
+ *    available and does not depend on any score.
+ *
  * 0.5. answerableFromContext = false AND hallucination = true AND recallAtK >= RECALL_THRESHOLD
  *    → "hallucination_failure": retrieval was adequate, judge says the invented
  *    claim is not in the context (answerableFromContext=false for the hallucinated
@@ -287,8 +327,14 @@ export function classifyFailureType(
   recallAtK: number | null,
   judgeMean: number,
   hallucination: boolean = false,
-  answerableFromContext?: boolean
+  answerableFromContext?: boolean,
+  notIngested: boolean = false
 ): FailureType | null {
+  // Priority 0: the page was never crawled, so retrieval never had a chance.
+  // Checked before the null-recall guard because this is the most certain
+  // signal available and does not depend on any score.
+  if (notIngested) return 'not_ingested';
+
   if (recallAtK === null) return null;
 
   const goodRetrieval = recallAtK >= RECALL_THRESHOLD;
@@ -324,6 +370,7 @@ async function callJudgeOnce(prompt: string, judgeModel: string): Promise<JudgeS
       temperature: 0.2,
       topP: 0.95,
       maxTokens: 300,
+      numCtx: JUDGE_NUM_CTX,
     });
     return parseJudgeResponse(response);
   } catch (error) {
@@ -339,7 +386,7 @@ async function callJudgeOnce(prompt: string, judgeModel: string): Promise<JudgeS
 async function judgeRow(
   row: UnjudgedRow,
   judgeModel: string,
-  runCount: number = 3
+  runCount: number = DEFAULT_JUDGE_RUNS
 ): Promise<JudgeScores | null> {
   const prompt = JUDGE_PROMPT
     .replace('{question}', row.question)
@@ -394,7 +441,7 @@ export async function judgeAnswer(input: {
   runs?: number;
 }): Promise<JudgeScores | null> {
   const model = input.judgeModel ?? DEFAULT_JUDGE_MODEL;
-  const runs = input.runs ?? 3;
+  const runs = input.runs ?? DEFAULT_JUDGE_RUNS;
   return judgeRow(
     {
       id: '',

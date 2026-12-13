@@ -1,4 +1,3 @@
-// src/routes/api/external/report/+server.ts
 import { env } from '$env/dynamic/private';
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
@@ -17,13 +16,18 @@ export const GET: RequestHandler = async ({ request, url }) => {
     throw e;
   }
 
-  const sessionId = url.searchParams.get('sessionId');
-  if (!sessionId) return json({ error: 'sessionId query param required' }, { status: 400 });
-
   const store = getCollectorStore(DB_PATH);
+  const sessionId = url.searchParams.get('sessionId');
+  if (!sessionId) {
+    return json(
+      { error: 'sessionId query param required', sessions: store.sessions() },
+      { status: 400 }
+    );
+  }
+
   const rows = store.rowsForSession(sessionId);
   const report = {
-    systemLabel: store.systemLabel(sessionId) ?? 'unknown',
+    systemLabel: store.systemLabel(sessionId) ?? env.SYSTEM_LABEL ?? 'unknown',
     sessionId,
     questionSetVersion: getQuestionSet().version,
     generatedAt: new Date().toISOString(),

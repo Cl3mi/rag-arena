@@ -226,8 +226,8 @@ export function chunkText(text: string, options: ChunkOptions = {}): Chunk[] {
     }
   }
 
-  // Filter out chunks that are too small
-  return chunks.filter((chunk) => chunk.content.length >= opts.minChunkSize);
+  // A short table can contain an entire answer-bearing numeric row.
+  return chunks.filter((chunk) => chunk.metadata.hasTable || chunk.content.length >= opts.minChunkSize);
 }
 
 /**
@@ -588,14 +588,19 @@ export function chunkWithSections(
 ): Chunk[] {
   const chunks = chunkText(text, options);
 
-  // Detect section titles for each chunk
+  // Keep the latest source heading even when the heading-only text chunk was
+  // dropped for being below minChunkSize (common before compact tables).
   const headingRegex = /^(#{1,6})\s+(.+)$/gm;
+  const headings = [...text.replace(/\r\n/g, '\n').trim().matchAll(headingRegex)]
+    .map((match) => ({ position: match.index ?? 0, title: match[2] }));
 
   for (const chunk of chunks) {
     const matches = [...chunk.content.matchAll(headingRegex)];
     if (matches.length > 0) {
-      // Use the first heading as section title
       chunk.metadata.sectionTitle = matches[0][2];
+    } else {
+      const preceding = headings.filter((heading) => heading.position <= chunk.metadata.startChar).at(-1);
+      if (preceding) chunk.metadata.sectionTitle = preceding.title;
     }
   }
 

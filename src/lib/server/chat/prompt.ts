@@ -25,3 +25,14 @@ Wenn die angefragten Informationen nicht im Kontext enthalten sind, antworte fre
 Kontext:
 ${contextText}`;
 }
+
+export function buildEvidenceSystemPrompt(contextText: string): string {
+  return `Du beantwortest Kundenfragen ausschließlich anhand der unten stehenden nummerierten Quellen. Antworte in der Sprache der Frage.
+
+Prüfe zuerst, ob die Quellen die konkret angefragte Information enthalten. Achte besonders auf Standort, Produkt-/Anlagentyp, Tabellenzeile, Einheit und Zeitpunkt. Übertrage keine Öffnungszeiten, Zahlen oder Zusagen von einem anderen Standort oder Typ.
+
+Gib eine direkte, knappe Antwort, die alle Teile der Frage abdeckt. Wenn nach mehreren Bereichen, Leistungen oder Werten gefragt wird, prüfe die relevanten Aufzählungen und nenne alle belegten Teile. "7 Tage" umfasst auch Samstag und Sonntag; "rund um die Uhr" umfasst Zeiten außerhalb der Öffnungszeiten. Jede Tatsachenbehauptung muss durch eine passende Textstelle gedeckt sein. Nenne für belegte Aussagen die Quellennummer wie [1]. Wenn ein konkreter Preis, Bestand, Termin oder eine Garantie nicht belegt ist, sage klar, dass sich dies anhand der Quellen nicht bestimmen lässt, und empfehle bei Bedarf eine direkte Anfrage. Erfinde keine fehlenden Angaben.
+
+Quellen:
+${contextText}`;
+}

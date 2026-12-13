@@ -115,7 +115,8 @@ async function embedDenseOpenAI(text: string): Promise<number[]> {
   if (!apiKey) throw new Error('OPENAI_API_KEY not set');
 
   const model = getOpenAIEmbeddingModel();
-  const res = await fetch('https://api.openai.com/v1/embeddings', {
+  const baseUrl = (env.OPENAI_EMBEDDING_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  const res = await fetch(`${baseUrl}/embeddings`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

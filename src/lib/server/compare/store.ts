@@ -1,7 +1,8 @@
 import { sql } from '$lib/server/db/client';
-import type { ComparisonPayload } from './types';
+import type { ComparisonPayload } from '$lib/types/compare';
 
 let ensured = false;
+
 async function ensureSchema(): Promise<void> {
   if (ensured) return;
   await sql`
@@ -20,8 +21,11 @@ export async function saveComparison(payload: ComparisonPayload): Promise<string
   await ensureSchema();
   const rows = await sql<{ id: string }[]>`
     INSERT INTO comparison_runs (label_a, label_b, payload)
-    VALUES (${payload.aggregates.a.systemLabel}, ${payload.aggregates.b.systemLabel},
-            ${JSON.stringify(payload)}::jsonb)
+    VALUES (
+      ${payload.aggregates.a.systemLabel},
+      ${payload.aggregates.b.systemLabel},
+      ${JSON.stringify(payload)}::jsonb
+    )
     RETURNING id
   `;
   return rows[0].id;
@@ -35,10 +39,22 @@ export async function getComparison(id: string): Promise<ComparisonPayload | nul
   return rows[0]?.payload ?? null;
 }
 
-export async function listComparisons(): Promise<{ id: string; labelA: string; labelB: string; createdAt: string }[]> {
+export async function listComparisons(): Promise<
+  { id: string; labelA: string; labelB: string; createdAt: string }[]
+> {
   await ensureSchema();
-  const rows = await sql<{ id: string; label_a: string; label_b: string; created_at: string }[]>`
-    SELECT id, label_a, label_b, created_at FROM comparison_runs ORDER BY created_at DESC
+  const rows = await sql<
+    { id: string; label_a: string; label_b: string; created_at: Date }[]
+  >`
+    SELECT id, label_a, label_b, created_at
+    FROM comparison_runs
+    ORDER BY created_at DESC
+    LIMIT 100
   `;
-  return rows.map((r) => ({ id: r.id, labelA: r.label_a, labelB: r.label_b, createdAt: r.created_at }));
+  return rows.map((r) => ({
+    id: r.id,
+    labelA: r.label_a,
+    labelB: r.label_b,
+    createdAt: new Date(r.created_at).toISOString(),
+  }));
 }

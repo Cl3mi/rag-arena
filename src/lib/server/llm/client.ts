@@ -19,6 +19,12 @@ export interface GenerateOptions {
   temperature: number;
   topP: number;
   maxTokens: number;
+  /**
+   * Ollama context window. Ollama's default is small enough to silently
+   * truncate long judge prompts, so callers that build large contexts must
+   * set this explicitly. Ignored by the OpenAI-compatible providers.
+   */
+  numCtx?: number;
 }
 
 export class LLMError extends Error {
@@ -97,13 +103,10 @@ export async function listModels(): Promise<string[]> {
 // --- Internal implementations ---
 
 async function* ollamaGenerateStream(opts: GenerateOptions): AsyncGenerator<string> {
-  const { model, prompt, systemPrompt, temperature, topP, maxTokens } = opts;
-  const body: Record<string, unknown> = {
-    model,
-    prompt,
-    stream: true,
-    options: { temperature, top_p: topP, num_predict: maxTokens },
-  };
+  const { model, prompt, systemPrompt, temperature, topP, maxTokens, numCtx } = opts;
+  const options: Record<string, unknown> = { temperature, top_p: topP, num_predict: maxTokens };
+  if (numCtx !== undefined) options.num_ctx = numCtx;
+  const body: Record<string, unknown> = { model, prompt, stream: true, options };
   if (systemPrompt) body.system = systemPrompt;
 
   const res = await fetch(`${config.baseUrl}/api/generate`, {
@@ -176,13 +179,10 @@ async function* openaiGenerateStream(opts: GenerateOptions): AsyncGenerator<stri
 }
 
 async function ollamaGenerate(opts: GenerateOptions): Promise<string> {
-  const { model, prompt, systemPrompt, temperature, topP, maxTokens } = opts;
-  const body: Record<string, unknown> = {
-    model,
-    prompt,
-    stream: false,
-    options: { temperature, top_p: topP, num_predict: maxTokens },
-  };
+  const { model, prompt, systemPrompt, temperature, topP, maxTokens, numCtx } = opts;
+  const options: Record<string, unknown> = { temperature, top_p: topP, num_predict: maxTokens };
+  if (numCtx !== undefined) options.num_ctx = numCtx;
+  const body: Record<string, unknown> = { model, prompt, stream: false, options };
   if (systemPrompt) body.system = systemPrompt;
 
   const res = await fetch(`${config.baseUrl}/api/generate`, {

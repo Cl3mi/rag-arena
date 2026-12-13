@@ -67,7 +67,6 @@ export const POST: RequestHandler = async ({ request }) => {
             const extracted = extractContent(rawHtml, url);
             const chunks = chunkText(extracted.markdownContent);
 
-            if (shouldChunk) await sql`DELETE FROM traditional_chunks WHERE document_id = ${documentId}`;
             if (shouldFact)  await sql`DELETE FROM facts_chunks      WHERE document_id = ${documentId}`;
             if (shouldLLM)   await sql`DELETE FROM llm_chunks         WHERE document_id = ${documentId}`;
 
@@ -79,22 +78,23 @@ export const POST: RequestHandler = async ({ request }) => {
             let llmError: string | undefined;
 
             // --- Chunk pipeline ---
-            if (shouldChunk && chunks.length > 0) {
+            if (shouldChunk) {
               try {
-                const embedded = await embedChunks(chunks);
-                for (const chunk of embedded) {
-                  const embStr = `[${chunk.denseEmbedding.join(',')}]`;
-                  await sql`
-                    INSERT INTO traditional_chunks (
-                      document_id, chunk_index, content, content_markdown,
-                      dense_embedding, sparse_vector, metadata
-                    ) VALUES (
-                      ${documentId}, ${chunk.index}, ${chunk.content}, ${chunk.contentMarkdown},
-                      ${embStr}::vector, ${JSON.stringify(chunk.sparseVector)},
-                      ${JSON.stringify(chunk.metadata)}
-                    )
-                  `;
-                }
+                const embedded = chunks.length > 0 ? await embedChunks(chunks) : [];
+                await sql.begin(async (tx) => {
+                  await tx.unsafe('DELETE FROM traditional_chunks WHERE document_id = $1', [documentId]);
+                  for (const chunk of embedded) {
+                    const embStr = `[${chunk.denseEmbedding.join(',')}]`;
+                    await tx.unsafe(`
+                      INSERT INTO traditional_chunks (
+                        document_id, chunk_index, content, content_markdown,
+                        dense_embedding, sparse_vector, metadata
+                      ) VALUES (
+                        $1, $2, $3, $4, $5::vector, $6::jsonb, $7::jsonb
+                      )`, [documentId, chunk.index, chunk.content, chunk.contentMarkdown,
+                      embStr, JSON.stringify(chunk.sparseVector), JSON.stringify(chunk.metadata)]);
+                  }
+                });
                 chunkCount = embedded.length;
               } catch (e) {
                 chunkError = e instanceof Error ? e.message : 'Chunk pipeline failed';

@@ -8,18 +8,21 @@ import { sql } from '$lib/server/db/client';
 import { embed, sparseSimilarity } from '$lib/server/embeddings/bge-m3';
 import { VECTOR_SEARCH_DEFAULTS, EMBEDDING_DIMENSION } from '$lib/config/database';
 import type { SearchResult } from '$lib/types';
+import { lexicalPrefix, lexicalTerms } from './evidence';
 
 export interface RetrievalOptions {
   topK?: number;
   alpha?: number; // Weight for dense similarity (1 - alpha for sparse)
   minScore?: number;
   documentIds?: string[]; // Filter to specific documents
+  maxPerDocument?: number; // Preserve page diversity for evidence expansion
 }
 
 const defaultOptions: Required<Omit<RetrievalOptions, 'documentIds'>> = {
   topK: VECTOR_SEARCH_DEFAULTS.matchCount,
   alpha: VECTOR_SEARCH_DEFAULTS.hybridAlpha,
   minScore: VECTOR_SEARCH_DEFAULTS.similarityThreshold,
+  maxPerDocument: Infinity,
 };
 
 /**
@@ -42,13 +45,43 @@ export async function hybridSearch(
     ? `AND tc.document_id = ANY(ARRAY[${opts.documentIds.map((id) => `'${id}'::uuid`).join(',')}])`
     : '';
 
-  // Fetch more results for hybrid reranking.
-  // A larger pool gives the sparse BM25 component a fair chance to surface
-  // keyword-relevant documents that rank low on dense (semantic) similarity.
+  // Dense-only preselection used to hide exact names, numbers and branch pages
+  // from the sparse reranker. Union dense, passage-text and page-title/URL
+  // candidates before computing the final hybrid score.
   const fetchCount = opts.topK * 10;
+  const queryTerms = lexicalTerms(query);
+  const lexicalQuery = [...new Set(queryTerms.flatMap((term) =>
+    term.length >= 5 ? [term, `${lexicalPrefix(term)}:*`] : [term]
+  ))].join(' | ') || 'zzzznonexistentzzzz';
 
-  // Dense vector search using pgvector
   const results = await sql`
+    WITH dense_candidates AS (
+      SELECT tc.id
+      FROM traditional_chunks tc
+      WHERE tc.dense_embedding IS NOT NULL ${sql.unsafe(docFilter)}
+      ORDER BY tc.dense_embedding <=> ${embeddingStr}::vector
+      LIMIT ${fetchCount}
+    ), lexical_candidates AS (
+      SELECT tc.id
+      FROM traditional_chunks tc
+      WHERE to_tsvector('simple', tc.content) @@ to_tsquery('simple', ${lexicalQuery})
+      ${sql.unsafe(docFilter)}
+      ORDER BY ts_rank_cd(to_tsvector('simple', tc.content), to_tsquery('simple', ${lexicalQuery})) DESC
+      LIMIT ${fetchCount}
+    ), source_candidates AS (
+      SELECT tc.id
+      FROM traditional_chunks tc
+      JOIN documents d ON d.id = tc.document_id
+      WHERE to_tsvector('simple', coalesce(d.title, '') || ' ' || d.url) @@ to_tsquery('simple', ${lexicalQuery})
+      ${sql.unsafe(docFilter)}
+      ORDER BY ts_rank_cd(to_tsvector('simple', coalesce(d.title, '') || ' ' || d.url), to_tsquery('simple', ${lexicalQuery})) DESC,
+        tc.chunk_index ASC
+      LIMIT ${fetchCount}
+    ), candidates AS (
+      SELECT id FROM dense_candidates
+      UNION SELECT id FROM lexical_candidates
+      UNION SELECT id FROM source_candidates
+    )
     SELECT
       tc.id,
       tc.document_id,
@@ -59,23 +92,48 @@ export async function hybridSearch(
       tc.chunk_index,
       d.url as source_url,
       d.title as source_title,
-      1 - (tc.dense_embedding <=> ${embeddingStr}::vector) as dense_score
-    FROM traditional_chunks tc
+      1 - (tc.dense_embedding <=> ${embeddingStr}::vector) as dense_score,
+      ts_rank_cd(to_tsvector('simple', tc.content), to_tsquery('simple', ${lexicalQuery})) as lexical_score,
+      ts_rank_cd(to_tsvector('simple', coalesce(d.title, '') || ' ' || d.url), to_tsquery('simple', ${lexicalQuery})) as source_score
+    FROM candidates c
+    JOIN traditional_chunks tc ON tc.id = c.id
     JOIN documents d ON tc.document_id = d.id
     WHERE tc.dense_embedding IS NOT NULL
-    ${sql.unsafe(docFilter)}
-    ORDER BY tc.dense_embedding <=> ${embeddingStr}::vector
-    LIMIT ${fetchCount}
   `;
+
+  const sourceTerms = queryTerms.filter((term) => term.length >= 4);
+  const sourceFrequency = new Map<string, Set<string>>();
+  for (const row of results) {
+    const source = `${row.source_title ?? ''} ${row.source_url}`.toLocaleLowerCase('de');
+    const sourceWords = source.split(/[^\p{L}\p{N}]+/u);
+    for (const term of sourceTerms) {
+      if (!sourceWords.some((word) => word.startsWith(lexicalPrefix(term)))) continue;
+      const docs = sourceFrequency.get(term) ?? new Set<string>();
+      docs.add(row.document_id as string);
+      sourceFrequency.set(term, docs);
+    }
+  }
 
   // Calculate hybrid scores
   const scoredResults = results.map((row) => {
     const sparseVector = (row.sparse_vector as Record<string, number>) || {};
     const sparseScore = sparseSimilarity(queryEmbedding.sparse, sparseVector);
-    const denseScore = row.dense_score as number;
+    const denseScore = Number(row.dense_score);
+    const lexicalScore = Number(row.lexical_score) || 0;
+    const sourceScore = Number(row.source_score) || 0;
+    const source = `${row.source_title ?? ''} ${row.source_url}`.toLocaleLowerCase('de');
+    const sourceWords = source.split(/[^\p{L}\p{N}]+/u);
+    const rareSourceMatch = sourceTerms.some((term) =>
+      sourceFrequency.get(term)?.size === 1
+      && sourceWords.some((word) => word.startsWith(lexicalPrefix(term))));
+    const urlSlug = new URL(row.source_url as string).pathname.split('/').filter(Boolean).at(-1);
+    const exactSlugMatch = sourceTerms.some((term) =>
+      term.toLocaleLowerCase('de').replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss') === urlSlug);
 
-    // Hybrid score
-    const hybridScore = opts.alpha * denseScore + (1 - opts.alpha) * sparseScore;
+    const lexicalBoost = 0.1 * lexicalScore / (lexicalScore + 0.1);
+    const sourceBoost = 0.15 * sourceScore / (sourceScore + 0.1);
+    const hybridScore = opts.alpha * denseScore + (1 - opts.alpha) * sparseScore
+      + lexicalBoost + sourceBoost + (rareSourceMatch ? 0.18 : 0) + (exactSlugMatch ? 0.2 : 0);
 
     return {
       id: row.id as string,
@@ -91,12 +149,21 @@ export async function hybridSearch(
     };
   });
 
-  // Sort by hybrid score and take top K
+  // Sort by hybrid score, optionally preserving page diversity for evidence
+  // expansion. Filtering comes before the limit so weak results cannot consume
+  // one of the requested slots.
   scoredResults.sort((a, b) => b.score - a.score);
-  const topResults = scoredResults.slice(0, opts.topK);
-
-  // Filter by minimum score
-  const filteredResults = topResults.filter((r) => r.score >= opts.minScore);
+  const filteredResults: typeof scoredResults = [];
+  const perDocument = new Map<string, number>();
+  const maxPerDocument = opts.maxPerDocument;
+  for (const result of scoredResults) {
+    if (result.score < opts.minScore) continue;
+    const count = perDocument.get(result.documentId) ?? 0;
+    if (count >= maxPerDocument) continue;
+    filteredResults.push(result);
+    perDocument.set(result.documentId, count + 1);
+    if (filteredResults.length === opts.topK) break;
+  }
 
   // Convert to SearchResult format
   return filteredResults.map((r) => ({
