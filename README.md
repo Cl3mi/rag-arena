@@ -13,6 +13,7 @@ classified, not guessed at.
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pgvector-4169E1?logo=postgresql&logoColor=white)](https://github.com/pgvector/pgvector)
 [![Bun](https://img.shields.io/badge/runtime-Bun-000000?logo=bun&logoColor=white)](https://bun.sh)
 [![Docker](https://img.shields.io/badge/docker%20compose-ready-2496ED?logo=docker&logoColor=white)](#-quick-start)
+[![CI](https://github.com/Cl3mi/rag-arena/actions/workflows/ci.yml/badge.svg)](https://github.com/Cl3mi/rag-arena/actions/workflows/ci.yml)
 [![LLM](https://img.shields.io/badge/LLM-Ollama%20·%20OpenAI%20·%20OpenRouter-8957e5)](#-configuration)
 
 <img src="docs/images/screenshot-dashboard.png" alt="rag-arena dashboard showing indexed documents, chunks, facts and pipeline metrics" width="900">

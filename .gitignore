@@ -26,3 +26,6 @@ vite.config.ts.timestamp-*
 eval-data/
 .codex/
 .codex-local-services
+
+# Generated fine-tuning datasets (written by the training export)
+training_output/
