@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "web-rag-lab",
+      "name": "rag-arena",
       "dependencies": {
         "@mozilla/readability": "^0.6.0",
         "@xenova/transformers": "^2.17.2",

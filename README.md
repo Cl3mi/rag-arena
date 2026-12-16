@@ -1,6 +1,6 @@
 <div align="center">
 
-# web-rag-lab
+# rag-arena
 
 **Three ways to build RAG over a website. One lab to find out which one actually works.**
 
@@ -15,7 +15,7 @@ classified, not guessed at.
 [![Docker](https://img.shields.io/badge/docker%20compose-ready-2496ED?logo=docker&logoColor=white)](#-quick-start)
 [![LLM](https://img.shields.io/badge/LLM-Ollama%20·%20OpenAI%20·%20OpenRouter-8957e5)](#-configuration)
 
-<img src="docs/images/screenshot-dashboard.png" alt="web-rag-lab dashboard showing indexed documents, chunks, facts and pipeline metrics" width="900">
+<img src="docs/images/screenshot-dashboard.png" alt="rag-arena dashboard showing indexed documents, chunks, facts and pipeline metrics" width="900">
 
 </div>
 
@@ -27,7 +27,7 @@ classified, not guessed at.
 and how to tell a retrieval miss from a model that made things up. Most projects pick one answer
 and hope.
 
-web-rag-lab implements **three complete pipelines over the same corpus**. It then gives you the
+rag-arena implements **three complete pipelines over the same corpus**. It then gives you the
 tooling to compare them on the same questions, under the same judge, with failures attributed to
 their cause.
 
@@ -113,8 +113,8 @@ persists the result so re-viewing never re-judges. See [`eval-dist/README.md`](e
 OpenAI / OpenRouter key.
 
 ```bash
-git clone https://github.com/Cl3mi/web-rag.git
-cd web-rag
+git clone https://github.com/Cl3mi/rag-arena.git
+cd rag-arena
 bun install
 cp .env.example .env          # defaults work for local Ollama
 

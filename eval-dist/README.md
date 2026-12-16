@@ -1,4 +1,4 @@
-# web-rag eval collector
+# rag-arena eval collector
 
 A single, self-contained container that scores **your** RAG system on a shared
 set of website questions using the same retrieval metrics as the operator's
