@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 330" font-family="Inter, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8b949e"/></marker>
+  </defs>
+  <rect width="1200" height="330" rx="16" fill="#0d1117"/>
+  <text x="600" y="38" text-anchor="middle" fill="#e6edf3" font-size="20" font-weight="700">Two-phase evaluation: find out <tspan fill="#58a6ff">where</tspan> a RAG system fails</text>
+
+  <rect x="30" y="80" width="250" height="150" rx="12" fill="#161b22" stroke="#30363d"/>
+  <text x="155" y="108" text-anchor="middle" fill="#e6edf3" font-size="15" font-weight="700">1 · Retrieval metrics</text>
+  <text x="155" y="136" text-anchor="middle" fill="#8b949e" font-size="12.5">test_queries + ground-truth URLs</text>
+  <text x="155" y="160" text-anchor="middle" fill="#c9d1d9" font-size="12.5">Recall@K · MRR · nDCG</text>
+  <text x="155" y="182" text-anchor="middle" fill="#c9d1d9" font-size="12.5">Hit@K · diversity · latency</text>
+  <text x="155" y="210" text-anchor="middle" fill="#8b949e" font-size="11.5">POST /api/evaluate</text>
+
+  <rect x="340" y="80" width="250" height="150" rx="12" fill="#161b22" stroke="#30363d"/>
+  <text x="465" y="108" text-anchor="middle" fill="#e6edf3" font-size="15" font-weight="700">2 · LLM-as-judge</text>
+  <text x="465" y="136" text-anchor="middle" fill="#8b949e" font-size="12.5">3 calls per row, majority vote</text>
+  <text x="465" y="160" text-anchor="middle" fill="#c9d1d9" font-size="12.5">Groundedness · Completeness</text>
+  <text x="465" y="182" text-anchor="middle" fill="#c9d1d9" font-size="12.5">Correctness · Hallucination</text>
+  <text x="465" y="210" text-anchor="middle" fill="#8b949e" font-size="11.5">POST /api/judge</text>
+
+  <rect x="650" y="62" width="520" height="186" rx="12" fill="#161b22" stroke="#30363d"/>
+  <text x="670" y="90" fill="#e6edf3" font-size="15" font-weight="700">3 · Failure classification</text>
+  <g font-size="12.5">
+    <rect x="670" y="108" width="12" height="12" rx="3" fill="#2ea043"/><text x="692" y="119" fill="#c9d1d9">normal — good retrieval, good answer</text>
+    <rect x="670" y="132" width="12" height="12" rx="3" fill="#d29922"/><text x="692" y="143" fill="#c9d1d9">retrieval_failure — the context never contained the answer</text>
+    <rect x="670" y="156" width="12" height="12" rx="3" fill="#f85149"/><text x="692" y="167" fill="#c9d1d9">generation_failure — right context, bad answer</text>
+    <rect x="670" y="180" width="12" height="12" rx="3" fill="#a371f7"/><text x="692" y="191" fill="#c9d1d9">hallucination_failure — invented content not in context</text>
+    <rect x="670" y="204" width="12" height="12" rx="3" fill="#388bfd"/><text x="692" y="215" fill="#c9d1d9">robust_generation — weak retrieval, still correct</text>
+  </g>
+
+  <g stroke="#8b949e" stroke-width="1.6" fill="none" marker-end="url(#a)">
+    <path d="M280 155 L 336 155"/><path d="M590 155 L 646 155"/>
+  </g>
+  <text x="600" y="290" text-anchor="middle" fill="#8b949e" font-size="12.5">Unanswerable rows are zeroed and excluded from judge means, so refusals never inflate quality scores.</text>
+</svg>
