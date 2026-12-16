@@ -23,7 +23,7 @@ function getEnvBool(key: string, defaultValue: boolean): boolean {
 export const databaseConfig = {
   host: getEnv('DATABASE_HOST', 'localhost'),
   port: getEnvInt('DATABASE_PORT', 5432),
-  database: getEnv('DATABASE_NAME', 'web_rag_lab'),
+  database: getEnv('DATABASE_NAME', 'rag_arena'),
   user: getEnv('DATABASE_USER', 'rag_user'),
   password: getEnv('DATABASE_PASSWORD', 'rag_password'),
   ssl: getEnvBool('DATABASE_SSL', false),

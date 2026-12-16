@@ -6,8 +6,8 @@ services:
     # Pin an explicit version, never :latest — both parties MUST run the same
     # image or they are not being scored by the same code. Agree the tag with
     # the operator and set EVAL_IMAGE_TAG in .env.
-    image: ghcr.io/cl3mi/web-rag-eval:${EVAL_IMAGE_TAG:?Set EVAL_IMAGE_TAG in .env}
-    container_name: web-rag-eval-server
+    image: ghcr.io/cl3mi/rag-arena-eval:${EVAL_IMAGE_TAG:?Set EVAL_IMAGE_TAG in .env}
+    container_name: rag-arena-eval-server
     pull_policy: missing
     restart: unless-stopped
     ports:

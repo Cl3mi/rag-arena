@@ -31,7 +31,7 @@ export interface ScraperOptions {
   maxRedirects?: number;
 }
 
-const DEFAULT_USER_AGENT = 'Mozilla/5.0 (compatible; WebRAGLabBot/1.0; +https://github.com/web-rag-lab)';
+const DEFAULT_USER_AGENT = 'Mozilla/5.0 (compatible; RagArenaBot/1.0; +https://github.com/Cl3mi/rag-arena)';
 const DEFAULT_TIMEOUT = 30000;
 
 /**

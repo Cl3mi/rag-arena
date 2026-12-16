@@ -16,7 +16,7 @@ import postgres from 'postgres';
 const sql = postgres({
   host: process.env.DATABASE_HOST || 'localhost',
   port: Number(process.env.DATABASE_PORT || 5432),
-  database: process.env.DATABASE_NAME || 'web_rag_lab',
+  database: process.env.DATABASE_NAME || 'rag_arena',
   username: process.env.DATABASE_USER || 'rag_user',
   password: process.env.DATABASE_PASSWORD || '',
 });

@@ -1,17 +1,17 @@
 services:
   postgres:
     image: pgvector/pgvector:pg16
-    container_name: web-rag-db
+    container_name: rag-arena-db
     environment:
       POSTGRES_USER: rag_user
       POSTGRES_PASSWORD: rag_password
-      POSTGRES_DB: web_rag_lab
+      POSTGRES_DB: rag_arena
     ports:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U rag_user -d web_rag_lab"]
+      test: ["CMD-SHELL", "pg_isready -U rag_user -d rag_arena"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -23,7 +23,7 @@ services:
     profiles: ["web"]
     build:
       context: .
-    container_name: web-rag-web
+    container_name: rag-arena-web
     ports:
       - "127.0.0.1:3030:3000"
     env_file: .env
@@ -41,7 +41,7 @@ services:
   # Start with: docker compose --profile ollama up
   ollama:
     image: ollama/ollama:latest
-    container_name: web-rag-ollama
+    container_name: rag-arena-ollama
     profiles: ["ollama"]
     ports:
       - "11434:11434"
@@ -62,7 +62,7 @@ services:
   # Start with: docker compose --profile gpu up
   ollama-gpu:
     image: ollama/ollama:latest
-    container_name: web-rag-ollama-gpu
+    container_name: rag-arena-ollama-gpu
     profiles: ["gpu"]
     ports:
       - "11434:11434"

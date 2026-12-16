@@ -63,7 +63,7 @@ export const handle: Handle = async ({ event, resolve }) => {
       return new Response(
         JSON.stringify(
           {
-            service: 'web-rag eval collector',
+            service: 'rag-arena eval collector',
             status: 'ok',
             endpoints: [
               'GET /api/external/queries',
